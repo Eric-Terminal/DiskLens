@@ -254,6 +254,7 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
   onOpenInLens,
 }) => {
   const [ruleFilter, setRuleFilter] = useState<CleanupRuleKind | 'all'>('all');
+  const [visibleLimit, setVisibleLimit] = useState(120);
 
   const ruleGroups = useMemo(() => {
     const counts = new Map<CleanupRuleKind, { count: number; bytes: number }>();
@@ -277,6 +278,11 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
     [filtered]
   );
 
+  const visibleSlice = useMemo(
+    () => filtered.slice(0, visibleLimit),
+    [filtered, visibleLimit]
+  );
+
   const toTarget = (c: CleanupCandidate): CleanupTarget => ({
     path: c.path,
     name: c.name,
@@ -295,19 +301,23 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
               开发构建缓存与隐藏废纸篓
             </h2>
             <p className="insight-subtitle">
-              发现 {filtered.length} 处可再生缓存与废纸篓残留，共占用{' '}
+              发现 {formatNumber(filtered.length)} 处可再生缓存与废纸篓残留，共占用{' '}
               <strong>{formatBytes(totalBytes)}</strong>
             </p>
           </div>
 
-          {!readOnly && filtered.length > 0 && (
+          {!readOnly && visibleSlice.length > 0 && (
             <button
               type="button"
               className="batch-select-btn"
-              onClick={() => onBatchAddTargets(filtered.map(toTarget))}
+              onClick={() => onBatchAddTargets(visibleSlice.map(toTarget))}
             >
               <CheckSquare size={15} />
-              <span>将当前筛选结果全部加入清理清单</span>
+              <span>
+                {filtered.length > visibleSlice.length
+                  ? `将排名前 ${visibleSlice.length} 项加入清理清单`
+                  : '将当前筛选结果全部加入清理清单'}
+              </span>
             </button>
           )}
         </div>
@@ -317,9 +327,12 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
             <button
               type="button"
               className={`filter-chip ${ruleFilter === 'all' ? 'active' : ''}`}
-              onClick={() => setRuleFilter('all')}
+              onClick={() => {
+                setRuleFilter('all');
+                setVisibleLimit(120);
+              }}
             >
-              全部类别 ({insights.cleanupCandidates.length})
+              全部类别 ({formatNumber(insights.cleanupCandidates.length)})
             </button>
             {(Object.keys(CLEANUP_RULE_LABELS) as CleanupRuleKind[]).map((rk) => {
               const stat = ruleGroups.get(rk);
@@ -329,7 +342,10 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
                   key={rk}
                   type="button"
                   className={`filter-chip ${ruleFilter === rk ? 'active' : ''}`}
-                  onClick={() => setRuleFilter(rk)}
+                  onClick={() => {
+                    setRuleFilter(rk);
+                    setVisibleLimit(120);
+                  }}
                 >
                   <span>{CLEANUP_RULE_LABELS[rk]}</span>
                   <span className="chip-sub-bytes">{formatBytes(stat.bytes, 0)}</span>
@@ -347,7 +363,7 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
           </div>
         ) : (
           <div className="insight-rows-list">
-            {filtered.map((cand) => {
+            {visibleSlice.map((cand) => {
               const isChecked = checkedPaths.has(cand.path);
               const isTrash = cand.kind === 'trash';
               return (
@@ -410,6 +426,16 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
                 </div>
               );
             })}
+            {filtered.length > visibleLimit && (
+              <button
+                type="button"
+                className="custom-folder-btn"
+                onClick={() => setVisibleLimit((l) => l + 150)}
+              >
+                继续展开更多（已显示前 {formatNumber(visibleSlice.length)} /{' '}
+                {formatNumber(filtered.length)} 项）
+              </button>
+            )}
           </div>
         )}
       </div>

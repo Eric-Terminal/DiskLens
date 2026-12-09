@@ -5,7 +5,7 @@ BINARY := disklens
 all: build
 
 web:
-	cd web && pnpm install && pnpm run build
+	cd web && (test -d node_modules || pnpm install) && pnpm run build
 	touch internal/webdist/dist/.gitkeep
 
 server:

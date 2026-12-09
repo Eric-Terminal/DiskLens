@@ -89,9 +89,15 @@ func loadOrCreateLocalToken() (string, error) {
 	return hex.EncodeToString(tokBytes), nil
 }
 
-// Handler 返回挂载了同源防护头的根 HTTP 处理器。
+// Handler 返回挂载了同源防护头与异常恢复保护的根 HTTP 处理器。
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				fmt.Fprintf(os.Stderr, "[DiskLens 异常恢复] %s %s panic: %v\n", r.Method, r.URL.Path, rec)
+				writeError(w, http.StatusInternalServerError, fmt.Sprintf("服务内部处理异常: %v", rec))
+			}
+		}()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		s.mux.ServeHTTP(w, r)
@@ -483,11 +489,10 @@ func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deduped := safety.DeduplicatePaths(req.Paths)
-	var (
-		resMu     sync.Mutex
-		succeeded []string
-		failed    []cleanupErrorItem
-	)
+	var resMu sync.Mutex
+	// 显式初始化为空切片而非 nil，确保 JSON 序列化始终输出 [] 而非 null
+	succeeded := make([]string, 0, len(deduped))
+	failed := make([]cleanupErrorItem, 0)
 
 	// 使用 8 路有界并发执行移入废纸篓或永久删除，支持数千项构建缓存的秒级批量清理
 	sem := make(chan struct{}, 8)

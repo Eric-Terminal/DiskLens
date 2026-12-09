@@ -25,7 +25,12 @@ async function requestJSON<T>(url: string, init?: RequestInit, retried = false):
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers });
+  } catch {
+    throw new Error('无法连接本地 DiskLens 服务 (127.0.0.1:9480)，请确认后台服务进程正在运行');
+  }
 
   // 若后端进程刚刚重启过或浏览器携带了过期会话令牌，自动透明重新握手获取最新令牌并无感重发一次请求
   if (res.status === 401 && !retried && url !== '/api/session') {

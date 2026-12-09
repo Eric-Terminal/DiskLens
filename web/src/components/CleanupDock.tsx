@@ -148,8 +148,16 @@ export const CleanupDock: React.FC<CleanupDockProps> = ({
               disabled={busy}
               onClick={() => setConfirmPermanentOpen(true)}
               title="跳过废纸篓直接抹除，立即释放外置硬盘物理空间"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
-              <span>{hasTrashContainer ? '清空并立即释放空间…' : '直接永久删除…'}</span>
+              {busy && <Loader2 size={14} className="spin" />}
+              <span>
+                {busy
+                  ? '正在清理磁盘文件…'
+                  : hasTrashContainer
+                    ? '清空并立即释放空间…'
+                    : '直接永久删除…'}
+              </span>
             </button>
           </div>
         </div>

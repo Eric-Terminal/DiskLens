@@ -179,4 +179,26 @@ func TestCleanupExecutionAndTokenPersistence(t *testing.T) {
 	if _, err := os.Lstat(fileA); !os.IsNotExist(err) {
 		t.Errorf("预期 fileA 已被删除，实际仍存在")
 	}
+
+	// 验证当全部目标删除失败（例如文件已不存在）时，succeeded 序列化为 [] 而非 JSON null，防止前端迭代异常
+	failBody, _ := json.Marshal(map[string]any{
+		"rootPath":         tmp,
+		"paths":            []string{filepath.Join(tmp, "non-existent.dat")},
+		"mode":             "permanent",
+		"confirmPermanent": true,
+	})
+	failReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/actions/cleanup", bytes.NewReader(failBody))
+	failReq.Header.Set("X-DiskLens-Token", srv1.sessionToken)
+	failRes, err := http.DefaultClient.Do(failReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer failRes.Body.Close()
+	var rawMap map[string]json.RawMessage
+	if err := json.NewDecoder(failRes.Body).Decode(&rawMap); err != nil {
+		t.Fatal(err)
+	}
+	if string(rawMap["succeeded"]) != "[]" {
+		t.Errorf("预期空 succeeded 序列化为 []，实际为 %s", string(rawMap["succeeded"]))
+	}
 }

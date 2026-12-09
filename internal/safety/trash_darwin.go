@@ -38,10 +38,13 @@ static int movePathToTrash(const char *cpath, char **trashedOut, char **errOut) 
 import "C"
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"unsafe"
 )
 
@@ -84,7 +87,8 @@ func MoveToTrash(cleanPath string) (string, error) {
 }
 
 // RemovePermanently 永久移除目标文件或目录以立即释放物理空间。
-// 若目标本身是 .Trash / .Trashes 废纸篓容器外壳，仅清空其内部子项而保留容器目录本身，避免破坏卷级废纸篓权限结构。
+// 若目标本身是 .Trash / .Trashes 废纸篓容器外壳，仅清空其内部子项而保留容器目录本身；
+// 若目录内部含有 0555 只读子目录（常见于 Xcode 沙盒、App Bundle 或 Go 模块缓存），自动补齐用户写权限后重试移除。
 func RemovePermanently(cleanPath string) error {
 	fi, err := os.Lstat(cleanPath)
 	if err != nil {
@@ -98,7 +102,6 @@ func RemovePermanently(cleanPath string) error {
 		var firstErr error
 		for _, entry := range entries {
 			sub := filepath.Join(cleanPath, entry.Name())
-			// 外置盘 .Trashes 下通常是按 UID 划分的子目录（如 .Trashes/501），进一步清空其中的文件
 			if entry.IsDir() && filepath.Base(cleanPath) == ".Trashes" {
 				inner, ierr := os.ReadDir(sub)
 				if ierr != nil {
@@ -108,19 +111,45 @@ func RemovePermanently(cleanPath string) error {
 					continue
 				}
 				for _, ie := range inner {
-					if rerr := os.RemoveAll(filepath.Join(sub, ie.Name())); rerr != nil && firstErr == nil {
+					if rerr := forceRemoveAll(filepath.Join(sub, ie.Name())); rerr != nil && firstErr == nil {
 						firstErr = rerr
 					}
 				}
 				continue
 			}
-			if rerr := os.RemoveAll(sub); rerr != nil && firstErr == nil {
+			if rerr := forceRemoveAll(sub); rerr != nil && firstErr == nil {
 				firstErr = rerr
 			}
 		}
 		return firstErr
 	}
-	return os.RemoveAll(cleanPath)
+	return forceRemoveAll(cleanPath)
+}
+
+func forceRemoveAll(target string) error {
+	err := os.RemoveAll(target)
+	if err == nil {
+		return nil
+	}
+	// 若目录树中包含无写权限的只读子目录导致 unlink EACCES，为当前用户补齐 rwx 权限后重试一次
+	if os.IsPermission(err) {
+		_ = filepath.WalkDir(target, func(p string, d fs.DirEntry, werr error) error {
+			if werr != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if info, ierr := d.Info(); ierr == nil && info.Mode().Perm()&0o200 == 0 {
+					_ = os.Chmod(p, info.Mode().Perm()|0o700)
+				}
+			}
+			return nil
+		})
+		err = os.RemoveAll(target)
+	}
+	if err != nil && errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("受 macOS 系统完整性保护 (SIP) 限制无法直接移除: %w", err)
+	}
+	return err
 }
 
 // RevealInFinder 调用 macOS open -R 在 Finder 中打开并高亮选中目标路径。

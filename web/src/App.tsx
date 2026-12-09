@@ -303,15 +303,18 @@ export const App: React.FC = () => {
         confirmPermanent: mode === 'permanent',
       });
 
-      const localEstimatedFreed = res.succeeded.reduce(
+      const succeededList = Array.isArray(res.succeeded) ? res.succeeded : [];
+      const failedList = Array.isArray(res.failed) ? res.failed : [];
+
+      const localEstimatedFreed = succeededList.reduce(
         (acc, p) => acc + (sizeByPath.get(p) || 0),
         0
       );
       const effectiveFreed = res.freedBytes > 0 ? res.freedBytes : localEstimatedFreed;
 
       // 从清理篮移除已成功处理的项目及其被折叠的子项勾选，保留失败项供检视
-      const succeededDirs = res.succeeded.map((p) => (p === '/' ? '/' : p + '/'));
-      const succeededSet = new Set(res.succeeded);
+      const succeededDirs = succeededList.map((p) => (p === '/' ? '/' : p + '/'));
+      const succeededSet = new Set(succeededList);
       setCleanupMap((prev) => {
         const next = new Map(prev);
         for (const k of Array.from(next.keys())) {
@@ -333,20 +336,20 @@ export const App: React.FC = () => {
       // 若后端恰好在后台重扫中尚未落库，仅刷新磁盘剩余空间而不触发未扫描 404 提示
       const volsRes = await api.getVolumes().catch(() => null);
       if (volsRes) setVolumes(volsRes);
-      if (scanProgress?.status !== 'running') {
+      if (scanProgress?.status !== 'running' && succeededList.length > 0) {
         await loadReadyRootData(activeRoot, safeSubPath);
       }
 
-      if (res.failed && res.failed.length > 0) {
+      if (failedList.length > 0) {
         pushToast(
           'error',
-          `已清理 ${res.succeeded.length} 项 (${formatBytes(effectiveFreed)})，${res.failed.length} 项失败：${res.failed[0].error}`
+          `已清理 ${succeededList.length} 项 (${formatBytes(effectiveFreed)})，${failedList.length} 项失败：${failedList[0].error}`
         );
       } else {
         const verb = mode === 'permanent' ? '已永久删除' : '已安全移入废纸篓';
         pushToast(
           'success',
-          `${verb} ${res.succeeded.length} 个项目，释放统计 ${formatBytes(effectiveFreed)}`
+          `${verb} ${succeededList.length} 个项目，释放统计 ${formatBytes(effectiveFreed)}`
         );
       }
     } catch (err) {

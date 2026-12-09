@@ -86,3 +86,30 @@ func TestTrashDetection(t *testing.T) {
 		t.Error("普通目录不应被误判为废纸篓")
 	}
 }
+
+func TestRemovePermanentlyHandlesReadOnlySubdirs(t *testing.T) {
+	tmp := t.TempDir()
+	roDir := filepath.Join(tmp, "sandbox", "readonly-pkg")
+	if err := os.MkdirAll(roDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	innerFile := filepath.Join(roDir, "locked.txt")
+	if err := os.WriteFile(innerFile, []byte("hello"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟 .pkg 沙盒或模块缓存中的 0555 只读目录
+	if err := os.Chmod(roDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(roDir, 0o755)
+	})
+
+	targetRoot := filepath.Join(tmp, "sandbox")
+	if err := RemovePermanently(targetRoot); err != nil {
+		t.Fatalf("预期自动补齐权限并移除只读子目录成功，实际失败: %v", err)
+	}
+	if _, err := os.Lstat(targetRoot); !os.IsNotExist(err) {
+		t.Error("目标只读目录树未被彻底移除")
+	}
+}

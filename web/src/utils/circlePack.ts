@@ -10,12 +10,18 @@ export interface SubBubble {
 
 export interface PackedBubble {
   node: NodeView;
-  // 归一化世界坐标：整个星团外接圆中心位于 (0, 0)，基准外接半径约为 1.0
+  // 归一化世界坐标：整个星团外接圆中心位于 (0, 0)，主星团外接半径为 CLUSTER_RADIUS (0.86)，内嵌于半径 1.0 的当前目录容器大圆环中
   x: number;
   y: number;
   r: number;
   innerBubbles: SubBubble[];
 }
+
+export const CLUSTER_RADIUS = 0.86;
+export const INNER_PREVIEW_RADIUS = 0.78;
+
+const SIZE_EXPONENT = 0.43;
+const PACK_PADDING = 0.028;
 
 interface RawCircle {
   x: number;
@@ -34,16 +40,14 @@ export function packNodesToBubbles(items: NodeView[]): PackedBubble[] {
 
   const maxSize = Math.max(1, sorted[0].allocatedSize || sorted[0].logicalSize || 1);
 
-  // 采用 0.43 幂次映射兼顾面积直觉与中小文件夹的可点击性（避免巨无霸文件将普通目录挤压成看不见的 1px 噪点）
-  const pad = 0.028;
   const radii = sorted.map((item) => {
     const raw = Math.max(0, item.allocatedSize || item.logicalSize);
     const ratio = raw / maxSize;
-    return Math.max(0.085, Math.min(1.0, Math.pow(ratio, 0.43)));
+    return Math.max(0.085, Math.min(1.0, Math.pow(ratio, SIZE_EXPONENT)));
   });
 
-  const placed = packCirclesExact(radii.map((r) => r + pad));
-  const normalized = normalizeCluster(placed, radii);
+  const placed = packCirclesExact(radii.map((r) => r + PACK_PADDING));
+  const normalized = normalizeCluster(placed, radii, CLUSTER_RADIUS);
 
   return sorted.map((node, idx) => {
     const c = normalized[idx];
@@ -61,20 +65,19 @@ export function packNodesToBubbles(items: NodeView[]): PackedBubble[] {
   });
 }
 
+// buildInnerPreview 采用与主星团一致的幂次与相切间距参数，确保点击圆圈放大进入下一层时，内部微缩预览圆与目标真实气泡拓扑同构、平滑生长。
 function buildInnerPreview(children: NodeView[]): SubBubble[] {
-  const top = children.filter((c) => (c.allocatedSize || c.logicalSize) > 0).slice(0, 9);
+  const top = children.filter((c) => (c.allocatedSize || c.logicalSize) > 0).slice(0, 10);
   if (top.length === 0) return [];
 
   const maxChild = Math.max(1, top[0].allocatedSize || top[0].logicalSize || 1);
-  const pad = 0.04;
   const radii = top.map((item) => {
     const ratio = Math.max(0, item.allocatedSize || item.logicalSize) / maxChild;
-    return Math.max(0.14, Math.min(1.0, Math.pow(ratio, 0.42)));
+    return Math.max(0.095, Math.min(1.0, Math.pow(ratio, SIZE_EXPONENT)));
   });
 
-  const placed = packCirclesExact(radii.map((r) => r + pad));
-  // 缩放至父圆 0.72R 的安全内切区域内，留出外环呼吸边距与文字空间
-  const norm = normalizeCluster(placed, radii, 0.7);
+  const placed = packCirclesExact(radii.map((r) => r + PACK_PADDING));
+  const norm = normalizeCluster(placed, radii, INNER_PREVIEW_RADIUS);
 
   return top.map((child, i) => ({
     node: child,
@@ -102,7 +105,6 @@ function packCirclesExact(paddedRadii: number[]): RawCircle[] {
   for (let k = 2; k < n; k++) {
     const rk = paddedRadii[k];
 
-    // 计算当前已放置星团的面积加权质心
     let cx = 0;
     let cy = 0;
     let wSum = 0;
@@ -136,7 +138,6 @@ function packCirclesExact(paddedRadii: number[]): RawCircle[] {
         const dSq = dx * dx + dy * dy;
         const d = Math.sqrt(dSq);
 
-        // 两圆相距过远无法同时与新圆外切时直接跳过
         if (d > di + dj || d < Math.abs(di - dj) || d === 0) {
           continue;
         }
@@ -170,13 +171,12 @@ function packCirclesExact(paddedRadii: number[]): RawCircle[] {
     }
 
     if (!found) {
-      // 极端退化兜底：沿外边缘放置
       let maxEdge = 0;
       for (const c of circles) {
         const edge = Math.hypot(c.x - cx, c.y - cy) + c.r;
         if (edge > maxEdge) maxEdge = edge;
       }
-      const angle = k * 2.399963; // 黄金角均匀发散
+      const angle = k * 2.399963;
       bestX = cx + (maxEdge + rk) * Math.cos(angle);
       bestY = cy + (maxEdge + rk) * Math.sin(angle);
     }

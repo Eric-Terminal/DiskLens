@@ -1160,6 +1160,45 @@ button:disabled {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.dir-level-fade {
+  animation: dirSlideFade 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sunburst-svg {
+  animation: sunburstBloom 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.insight-page {
+  animation: dirSlideFade 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes dirSlideFade {
+  from {
+    opacity: 0.25;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sunburstBloom {
+  from {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .treemap-tile.hovered,

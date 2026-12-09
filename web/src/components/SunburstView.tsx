@@ -109,7 +109,7 @@ export const SunburstView: React.FC<SunburstViewProps> = ({
 
   return (
     <div className="sunburst-stage">
-      <svg viewBox="-265 -265 530 530" className="sunburst-svg">
+      <svg key={currentDir.path} viewBox="-265 -265 530 530" className="sunburst-svg">
         {segments.map((seg) => {
           const pal = CATEGORY_META[seg.node.category] || CATEGORY_META.other;
           const isHovered = hoveredPath === seg.node.path;

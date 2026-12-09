@@ -84,7 +84,8 @@ export const DirectorySidebar: React.FC<DirectorySidebarProps> = ({
       </div>
 
       <div className="dir-items-scroll">
-        {filteredItems.map((item) => {
+        <div key={currentDir.path} className="dir-level-fade">
+          {filteredItems.map((item) => {
           const pal = CATEGORY_META[item.category] || CATEGORY_META.other;
           const isHovered = hoveredPath === item.path;
           const isSelected = selectedPath === item.path;
@@ -183,6 +184,7 @@ export const DirectorySidebar: React.FC<DirectorySidebarProps> = ({
             </div>
           );
         })}
+        </div>
       </div>
     </aside>
   );

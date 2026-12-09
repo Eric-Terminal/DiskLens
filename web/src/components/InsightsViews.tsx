@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { api } from '../api/client';
+import type { ContextMenuNodeTarget } from './ContextMenu';
 import type {
   Category,
   CleanupCandidate,
@@ -36,6 +37,7 @@ interface LargeFilesViewProps {
   onBatchRemovePaths: (paths: string[]) => void;
   onRevealFinder: (path: string) => void;
   onJumpToParentLens: (filePath: string) => void;
+  onOpenContextMenu: (e: React.MouseEvent, target: ContextMenuNodeTarget) => void;
 }
 
 export const LargeFilesView: React.FC<LargeFilesViewProps> = ({
@@ -47,6 +49,7 @@ export const LargeFilesView: React.FC<LargeFilesViewProps> = ({
   onBatchRemovePaths,
   onRevealFinder,
   onJumpToParentLens,
+  onOpenContextMenu,
 }) => {
   const [catFilter, setCatFilter] = useState<Category | 'all'>('all');
   const [minMiB, setMinMiB] = useState<number>(0);
@@ -197,6 +200,16 @@ export const LargeFilesView: React.FC<LargeFilesViewProps> = ({
                 <div
                   key={file.path}
                   className={`insight-item-row ${isChecked ? 'checked' : ''}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenContextMenu(e, {
+                      name: file.name,
+                      path: file.path,
+                      isDir: false,
+                      allocatedSize: file.allocatedSize,
+                    });
+                  }}
                 >
                   {!readOnly && (
                     <button
@@ -273,6 +286,7 @@ interface CleanupHunterViewProps {
   onBatchRemovePaths: (paths: string[]) => void;
   onRevealFinder: (path: string) => void;
   onOpenInLens: (dirPath: string) => void;
+  onOpenContextMenu: (e: React.MouseEvent, target: ContextMenuNodeTarget) => void;
 }
 
 export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
@@ -284,6 +298,7 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
   onBatchRemovePaths,
   onRevealFinder,
   onOpenInLens,
+  onOpenContextMenu,
 }) => {
   const [ruleFilter, setRuleFilter] = useState<CleanupRuleKind | 'all'>('all');
   const [visibleLimit, setVisibleLimit] = useState(120);
@@ -413,6 +428,17 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
                 <div
                   key={cand.path}
                   className={`insight-item-row ${isChecked ? 'checked' : ''}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenContextMenu(e, {
+                      name: cand.name,
+                      path: cand.path,
+                      isDir: true,
+                      allocatedSize: cand.allocatedSize,
+                      cleanupKind: cand.kind,
+                    });
+                  }}
                 >
                   {!readOnly && (
                     <button
@@ -493,6 +519,7 @@ interface SpectrumViewProps {
   onToggleTarget: (target: CleanupTarget) => void;
   onJumpToNode: (node: NodeView) => void;
   onRevealFinder: (path: string) => void;
+  onOpenContextMenu: (e: React.MouseEvent, target: ContextMenuNodeTarget) => void;
 }
 
 export const SpectrumView: React.FC<SpectrumViewProps> = ({
@@ -502,6 +529,7 @@ export const SpectrumView: React.FC<SpectrumViewProps> = ({
   onToggleTarget,
   onJumpToNode,
   onRevealFinder,
+  onOpenContextMenu,
 }) => {
   const [selectedCat, setSelectedCat] = useState<Category>(
     insights.categories[0]?.category || 'video'
@@ -604,6 +632,17 @@ export const SpectrumView: React.FC<SpectrumViewProps> = ({
                 <div
                   key={item.path}
                   className={`insight-item-row ${isChecked ? 'checked' : ''}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenContextMenu(e, {
+                      name: item.name,
+                      path: item.path,
+                      isDir: item.isDir,
+                      allocatedSize: item.allocatedSize,
+                      cleanupKind: item.cleanupKind,
+                    });
+                  }}
                 >
                   {!readOnly && (
                     <button

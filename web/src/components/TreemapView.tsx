@@ -13,6 +13,8 @@ interface TreemapViewProps {
   onSelectNode: (node: NodeView) => void;
   onDrillDown: (dirNode: NodeView) => void;
   onToggleCheck: (node: NodeView) => void;
+  onOpenNodeContextMenu: (e: React.MouseEvent, node: NodeView) => void;
+  onOpenStageContextMenu: (e: React.MouseEvent) => void;
 }
 
 export const TreemapView: React.FC<TreemapViewProps> = ({
@@ -24,6 +26,8 @@ export const TreemapView: React.FC<TreemapViewProps> = ({
   onSelectNode,
   onDrillDown,
   onToggleCheck,
+  onOpenNodeContextMenu,
+  onOpenStageContextMenu,
 }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState({ w: 800, h: 560 });
@@ -49,7 +53,14 @@ export const TreemapView: React.FC<TreemapViewProps> = ({
   );
 
   return (
-    <div ref={boxRef} className="treemap-stage">
+    <div
+      ref={boxRef}
+      className="treemap-stage"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenStageContextMenu(e);
+      }}
+    >
       {rects.map((r) => {
         const pal = CATEGORY_META[r.node.category] || CATEGORY_META.other;
         const isHovered = hoveredPath === r.node.path;
@@ -81,6 +92,12 @@ export const TreemapView: React.FC<TreemapViewProps> = ({
               if (r.node.isDir && !r.node.isSynthetic) {
                 onDrillDown(r.node);
               }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectNode(r.node);
+              onOpenNodeContextMenu(e, r.node);
             }}
             title={`${r.node.name} (${formatBytes(r.node.allocatedSize)})`}
           >

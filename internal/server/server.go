@@ -115,6 +115,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/insights", s.handleInsights)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("POST /api/actions/reveal", s.requireToken(s.handleReveal))
+	s.mux.HandleFunc("POST /api/actions/open", s.requireToken(s.handleOpenDefault))
 	s.mux.HandleFunc("POST /api/actions/terminal", s.requireToken(s.handleTerminal))
 	s.mux.HandleFunc("POST /api/actions/cleanup", s.requireToken(s.handleCleanup))
 
@@ -421,6 +422,25 @@ func (s *Server) handleReveal(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := safety.RevealInFinder(clean); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("无法在 Finder 中打开: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleOpenDefault(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	clean := filepath.Clean(expandHome(req.Path))
+	if strings.Contains(clean, "#__synthetic_tail__") {
+		clean = strings.Split(clean, "#")[0]
+	}
+	if err := safety.OpenWithDefaultApp(clean); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("无法打开目标文件: %v", err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

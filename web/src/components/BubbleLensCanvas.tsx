@@ -37,6 +37,8 @@ interface BubbleLensCanvasProps {
   onDrillDown: (dirNode: NodeView) => void;
   onGoUp: () => void;
   onToggleCheck: (node: NodeView) => void;
+  onOpenNodeContextMenu: (e: React.MouseEvent, node: NodeView) => void;
+  onOpenStageContextMenu: (e: React.MouseEvent, onResetCamera: () => void) => void;
 }
 
 interface PointerSample {
@@ -63,6 +65,8 @@ export const BubbleLensCanvas: React.FC<BubbleLensCanvasProps> = ({
   onDrillDown,
   onGoUp,
   onToggleCheck,
+  onOpenNodeContextMenu,
+  onOpenStageContextMenu,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -741,7 +745,27 @@ export const BubbleLensCanvas: React.FC<BubbleLensCanvasProps> = ({
   );
 
   return (
-    <div ref={containerRef} className="lens-canvas-stage">
+    <div
+      ref={containerRef}
+      className="lens-canvas-stage"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          const hit = hitTestBubble(e.clientX - rect.left, e.clientY - rect.top);
+          if (hit) {
+            setTooltipPos(null);
+            onSelectNode(hit.node);
+            onOpenNodeContextMenu(e, hit.node);
+            return;
+          }
+        }
+        setTooltipPos(null);
+        onOpenStageContextMenu(e, resetCamera);
+      }}
+    >
       {items.length === 0 && !portalRef.current ? (
         <div className="empty-stage-notice">
           <p className="empty-title">该目录为空或无可见文件</p>
@@ -799,7 +823,7 @@ export const BubbleLensCanvas: React.FC<BubbleLensCanvasProps> = ({
       <div className="stage-bottom-hint">
         <span>点击圆圈放大钻取</span>
         <span className="hint-sep">·</span>
-        <span>⌘+点击勾选清理</span>
+        <span>右键快捷操作</span>
         <span className="hint-sep">·</span>
         <span>滚轮缩放</span>
         {canGoUp && (

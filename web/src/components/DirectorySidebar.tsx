@@ -24,6 +24,7 @@ interface DirectorySidebarProps {
   onDrillDown: (dirNode: NodeView) => void;
   onToggleCheck: (node: NodeView) => void;
   onRevealFinder: (path: string) => void;
+  onOpenNodeContextMenu: (e: React.MouseEvent, node: NodeView) => void;
 }
 
 export const DirectorySidebar: React.FC<DirectorySidebarProps> = ({
@@ -38,6 +39,7 @@ export const DirectorySidebar: React.FC<DirectorySidebarProps> = ({
   onDrillDown,
   onToggleCheck,
   onRevealFinder,
+  onOpenNodeContextMenu,
 }) => {
   const [filterText, setFilterText] = useState('');
 
@@ -105,6 +107,12 @@ export const DirectorySidebar: React.FC<DirectorySidebarProps> = ({
                 if (item.isDir && !item.isSynthetic) {
                   onDrillDown(item);
                 }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSelectNode(item);
+                onOpenNodeContextMenu(e, item);
               }}
             >
               <div

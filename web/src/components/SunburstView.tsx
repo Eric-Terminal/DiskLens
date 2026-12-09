@@ -14,6 +14,8 @@ interface SunburstViewProps {
   onDrillDown: (dirNode: NodeView) => void;
   onGoUp: () => void;
   onToggleCheck: (node: NodeView) => void;
+  onOpenNodeContextMenu: (e: React.MouseEvent, node: NodeView) => void;
+  onOpenStageContextMenu: (e: React.MouseEvent) => void;
 }
 
 interface ArcSegment {
@@ -36,6 +38,8 @@ export const SunburstView: React.FC<SunburstViewProps> = ({
   onDrillDown,
   onGoUp,
   onToggleCheck,
+  onOpenNodeContextMenu,
+  onOpenStageContextMenu,
 }) => {
   const segments = useMemo(() => {
     const total = items.reduce((s, n) => s + Math.max(0, n.allocatedSize || n.logicalSize), 0);
@@ -108,7 +112,13 @@ export const SunburstView: React.FC<SunburstViewProps> = ({
     : `${items.length} 个子项`;
 
   return (
-    <div className="sunburst-stage">
+    <div
+      className="sunburst-stage"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenStageContextMenu(e);
+      }}
+    >
       <svg key={currentDir.path} viewBox="-265 -265 530 530" className="sunburst-svg">
         {segments.map((seg) => {
           const pal = CATEGORY_META[seg.node.category] || CATEGORY_META.other;
@@ -143,6 +153,12 @@ export const SunburstView: React.FC<SunburstViewProps> = ({
                 if (seg.node.isDir && !seg.node.isSynthetic) {
                   onDrillDown(seg.node);
                 }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSelectNode(seg.node);
+                onOpenNodeContextMenu(e, seg.node);
               }}
             />
           );

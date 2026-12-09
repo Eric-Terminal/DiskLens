@@ -119,6 +119,13 @@ export const api = {
     });
   },
 
+  openDefaultApp(path: string): Promise<{ ok: boolean }> {
+    return requestJSON<{ ok: boolean }>('/api/actions/open', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    });
+  },
+
   openInTerminal(path: string): Promise<{ ok: boolean }> {
     return requestJSON<{ ok: boolean }>('/api/actions/terminal', {
       method: 'POST',

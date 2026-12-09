@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronRight,
   CircleDot,
   Cloud,
@@ -15,6 +16,11 @@ import {
 import { api, setSessionToken } from './api/client';
 import { BubbleLensCanvas } from './components/BubbleLensCanvas';
 import { CleanupDock } from './components/CleanupDock';
+import {
+  ContextMenu,
+  type ContextMenuNodeTarget,
+  type ContextMenuPayload,
+} from './components/ContextMenu';
 import { DirectorySidebar } from './components/DirectorySidebar';
 import {
   CleanupHunterView,
@@ -73,6 +79,8 @@ export const App: React.FC = () => {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [customBrowseOpen, setCustomBrowseOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuPayload | null>(null);
+  const [singleDeleteTarget, setSingleDeleteTarget] = useState<CleanupTarget | null>(null);
   const [toast, setToast] = useState<ToastBanner | null>(null);
 
   const activeRootRef = useRef(activeRoot);
@@ -375,6 +383,108 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleOpenDefaultApp = async (path: string) => {
+    try {
+      await api.openDefaultApp(path);
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    }
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      pushToast('info', `已复制${label}`);
+    } catch {
+      pushToast('error', '无法写入系统剪贴板');
+    }
+  };
+
+  // 右键菜单直接对单个项目执行移入废纸篓或永久删除（不影响清理篮中尚未确认的其他项目）
+  const executeSingleTargetCleanup = async (
+    target: CleanupTarget,
+    mode: 'trash' | 'permanent'
+  ) => {
+    if (!activeRoot) return;
+    setCleanupBusy(true);
+    try {
+      const res = await api.cleanup({
+        rootPath: activeRoot,
+        paths: [target.path],
+        mode,
+        confirmPermanent: mode === 'permanent',
+      });
+      const succeededList = Array.isArray(res.succeeded) ? res.succeeded : [];
+      const failedList = Array.isArray(res.failed) ? res.failed : [];
+
+      if (failedList.length > 0) {
+        pushToast('error', `清理失败：${failedList[0].error}`);
+        return;
+      }
+
+      const freed = res.freedBytes > 0 ? res.freedBytes : target.allocatedSize;
+      const prefix = target.path === '/' ? '/' : target.path + '/';
+
+      // 若该项或其子项原本也在清理篮里，同步将其划除
+      setCleanupMap((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Map(prev);
+        for (const k of Array.from(next.keys())) {
+          if (k === target.path || k.startsWith(prefix)) {
+            next.delete(k);
+          }
+        }
+        return next;
+      });
+
+      let safeSubPath = currentSubPath;
+      if (safeSubPath === target.path || safeSubPath.startsWith(prefix)) {
+        safeSubPath = activeRoot;
+      }
+
+      const volsRes = await api.getVolumes().catch(() => null);
+      if (volsRes) setVolumes(volsRes);
+      if (scanProgress?.status !== 'running' && succeededList.length > 0) {
+        await loadReadyRootData(activeRoot, safeSubPath);
+      }
+
+      const verb = mode === 'permanent' ? '已永久删除' : '已移入废纸篓';
+      pushToast('success', `${verb}「${target.name}」，释放统计 ${formatBytes(freed)}`);
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setCleanupBusy(false);
+    }
+  };
+
+  const openNodeContextMenu = useCallback(
+    (e: React.MouseEvent, target: ContextMenuNodeTarget, inLensView: boolean) => {
+      setContextMenu({
+        kind: 'node',
+        x: e.clientX,
+        y: e.clientY,
+        target,
+        inLensView,
+      });
+    },
+    []
+  );
+
+  const openStageContextMenu = useCallback(
+    (e: React.MouseEvent, onResetCamera?: () => void) => {
+      if (!treeData) return;
+      setContextMenu({
+        kind: 'stage',
+        x: e.clientX,
+        y: e.clientY,
+        currentDir: treeData.current,
+        canGoUp,
+        onResetCamera,
+      });
+    },
+    [canGoUp, treeData]
+  );
+
   const jumpToPathParentInLens = async (targetPath: string, isDir = false) => {
     setActiveTab('lens');
     if (isDir) {
@@ -399,7 +509,16 @@ export const App: React.FC = () => {
   const isScanning = scanProgress?.status === 'running';
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onContextMenu={(e) => {
+        // 保留文本输入框内的原生复制/粘贴右键菜单，其余工作台界面统一屏蔽杂乱的浏览器原生菜单
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
+    >
       <TopBar
         volumes={volumes}
         activeRoot={activeRoot}
@@ -534,6 +653,20 @@ export const App: React.FC = () => {
                         type="button"
                         className={`crumb-pill ${isLast ? 'current' : ''}`}
                         onClick={() => !isLast && navigateDirectory(crumb.path)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openNodeContextMenu(
+                            e,
+                            {
+                              name: crumb.name,
+                              path: crumb.path,
+                              isDir: true,
+                              allocatedSize: crumb.allocatedSize,
+                            },
+                            true
+                          );
+                        }}
                       >
                         <span className="crumb-name">{crumb.name}</span>
                         <span className="crumb-size">{formatBytes(crumb.allocatedSize)}</span>
@@ -585,6 +718,7 @@ export const App: React.FC = () => {
               onDrillDown={(node) => navigateDirectory(node.path)}
               onToggleCheck={toggleNodeCheck}
               onRevealFinder={handleReveal}
+              onOpenNodeContextMenu={(e, node) => openNodeContextMenu(e, node, true)}
             />
 
             <section className="lens-center-stage">
@@ -602,6 +736,8 @@ export const App: React.FC = () => {
                   onDrillDown={(node) => navigateDirectory(node.path)}
                   onGoUp={goUpDirectory}
                   onToggleCheck={toggleNodeCheck}
+                  onOpenNodeContextMenu={(e, node) => openNodeContextMenu(e, node, true)}
+                  onOpenStageContextMenu={openStageContextMenu}
                 />
               )}
 
@@ -617,6 +753,8 @@ export const App: React.FC = () => {
                   onDrillDown={(node) => navigateDirectory(node.path)}
                   onGoUp={goUpDirectory}
                   onToggleCheck={toggleNodeCheck}
+                  onOpenNodeContextMenu={(e, node) => openNodeContextMenu(e, node, true)}
+                  onOpenStageContextMenu={(e) => openStageContextMenu(e)}
                 />
               )}
 
@@ -630,6 +768,8 @@ export const App: React.FC = () => {
                   onSelectNode={setSelectedNode}
                   onDrillDown={(node) => navigateDirectory(node.path)}
                   onToggleCheck={toggleNodeCheck}
+                  onOpenNodeContextMenu={(e, node) => openNodeContextMenu(e, node, true)}
+                  onOpenStageContextMenu={(e) => openStageContextMenu(e)}
                 />
               )}
             </section>
@@ -660,6 +800,7 @@ export const App: React.FC = () => {
           onBatchRemovePaths={batchRemoveCleanupPaths}
           onRevealFinder={handleReveal}
           onJumpToParentLens={(p) => jumpToPathParentInLens(p, false)}
+          onOpenContextMenu={(e, target) => openNodeContextMenu(e, target, false)}
         />
       )}
 
@@ -673,6 +814,7 @@ export const App: React.FC = () => {
           onBatchRemovePaths={batchRemoveCleanupPaths}
           onRevealFinder={handleReveal}
           onOpenInLens={(dirPath) => jumpToPathParentInLens(dirPath, true)}
+          onOpenContextMenu={(e, target) => openNodeContextMenu(e, target, false)}
         />
       )}
 
@@ -684,7 +826,80 @@ export const App: React.FC = () => {
           onToggleTarget={toggleCleanupTarget}
           onJumpToNode={(node) => jumpToPathParentInLens(node.path, node.isDir)}
           onRevealFinder={handleReveal}
+          onOpenContextMenu={(e, target) => openNodeContextMenu(e, target, false)}
         />
+      )}
+
+      {/* 全局 macOS 磨砂右键上下文菜单 */}
+      <ContextMenu
+        menu={contextMenu}
+        checkedPaths={checkedPathsSet}
+        readOnly={readOnly}
+        onClose={() => setContextMenu(null)}
+        onOpenInLens={(target) => jumpToPathParentInLens(target.path, true)}
+        onJumpToParentInLens={(p) => jumpToPathParentInLens(p, false)}
+        onGoUp={goUpDirectory}
+        onRescan={() => activeRoot && triggerScan(activeRoot, true)}
+        onOpenDefaultApp={handleOpenDefaultApp}
+        onRevealFinder={handleReveal}
+        onOpenTerminal={handleOpenTerminal}
+        onCopyText={handleCopyText}
+        onToggleCleanup={toggleCleanupTarget}
+        onImmediateTrash={(target) => executeSingleTargetCleanup(target, 'trash')}
+        onRequestPermanentDelete={(target) => setSingleDeleteTarget(target)}
+      />
+
+      {/* 右键单项直接永久删除二次确认弹窗 */}
+      {singleDeleteTarget && (
+        <div className="modal-scrim" onClick={() => setSingleDeleteTarget(null)}>
+          <div
+            className="modal-sheet confirm-danger-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="danger-header">
+              <div className="danger-icon-circle">
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <h3>
+                  确认永久删除「{singleDeleteTarget.name}」({formatBytes(singleDeleteTarget.allocatedSize)})？
+                </h3>
+                <p>
+                  此操作将跳过废纸篓直接抹除该{singleDeleteTarget.isDir ? '目录及其全部子内容' : '文件'}并立即释放磁盘物理容量，删除后不可恢复。
+                </p>
+              </div>
+            </div>
+
+            <div className="confirm-preview-box">
+              <div className="confirm-path-line">
+                <span>{singleDeleteTarget.path}</span>
+                <strong>{formatBytes(singleDeleteTarget.allocatedSize)}</strong>
+              </div>
+            </div>
+
+            <div className="modal-footer-btns">
+              <button
+                type="button"
+                className="modal-btn-cancel"
+                onClick={() => setSingleDeleteTarget(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="modal-btn-danger"
+                disabled={cleanupBusy}
+                onClick={async () => {
+                  const target = singleDeleteTarget;
+                  setSingleDeleteTarget(null);
+                  await executeSingleTargetCleanup(target, 'permanent');
+                }}
+              >
+                确认永久删除
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 底部悬浮安全清理舱 */}

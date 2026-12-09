@@ -160,6 +160,14 @@ func RevealInFinder(cleanPath string) error {
 	return exec.Command("open", "-R", cleanPath).Start()
 }
 
+// OpenWithDefaultApp 调用 macOS 系统默认关联应用打开指定文件或目录（便于清理前快速预览视频、图像或文档）。
+func OpenWithDefaultApp(cleanPath string) error {
+	if _, err := os.Lstat(cleanPath); err != nil {
+		return err
+	}
+	return exec.Command("open", cleanPath).Start()
+}
+
 // OpenInTerminal 在 macOS 终端应用中打开目标目录（若传入文件路径则打开其所在父目录）。
 func OpenInTerminal(cleanPath string) error {
 	fi, err := os.Lstat(cleanPath)

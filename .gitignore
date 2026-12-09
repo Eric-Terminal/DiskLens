@@ -6,6 +6,7 @@
 # 前端依赖与构建输出
 /web/node_modules/
 /web/dist/
+*.tsbuildinfo
 /internal/webdist/dist/*
 !/internal/webdist/dist/.gitkeep
 

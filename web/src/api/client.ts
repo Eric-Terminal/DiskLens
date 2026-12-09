@@ -16,7 +16,7 @@ export function setSessionToken(token: string) {
   sessionToken = token;
 }
 
-async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
+async function requestJSON<T>(url: string, init?: RequestInit, retried = false): Promise<T> {
   const headers = new Headers(init?.headers);
   if (sessionToken) {
     headers.set('X-DiskLens-Token', sessionToken);
@@ -26,6 +26,19 @@ async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   const res = await fetch(url, { ...init, headers });
+
+  // 若后端进程刚刚重启过或浏览器携带了过期会话令牌，自动透明重新握手获取最新令牌并无感重发一次请求
+  if (res.status === 401 && !retried && url !== '/api/session') {
+    const sessRes = await fetch('/api/session');
+    if (sessRes.ok) {
+      const sessData = (await sessRes.json().catch(() => null)) as SessionInfo | null;
+      if (sessData?.token) {
+        sessionToken = sessData.token;
+        return requestJSON<T>(url, init, true);
+      }
+    }
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || `请求失败 (HTTP ${res.status})`);

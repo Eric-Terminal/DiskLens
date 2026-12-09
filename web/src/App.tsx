@@ -38,7 +38,11 @@ import type {
   TreeQueryResponse,
   Volume,
 } from './types/api';
-import { formatBytes, VOLUME_KIND_LABELS } from './utils/format';
+import {
+  computeEffectiveCleanupTargets,
+  formatBytes,
+  VOLUME_KIND_LABELS,
+} from './utils/format';
 
 type LensVisualMode = 'bubble' | 'sunburst' | 'treemap';
 
@@ -274,11 +278,24 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const batchRemoveCleanupPaths = useCallback((paths: string[]) => {
+    setCleanupMap((prev) => {
+      const next = new Map(prev);
+      for (const p of paths) {
+        next.delete(p);
+      }
+      return next;
+    });
+  }, []);
+
   const handleExecuteCleanup = async (mode: 'trash' | 'permanent') => {
     if (!activeRoot || cleanupMap.size === 0) return;
     setCleanupBusy(true);
     try {
-      const paths = Array.from(cleanupMap.keys());
+      const { effective } = computeEffectiveCleanupTargets(cleanupMap);
+      const sizeByPath = new Map(effective.map((t) => [t.path, t.allocatedSize]));
+      const paths = effective.map((t) => t.path);
+
       const res = await api.cleanup({
         rootPath: activeRoot,
         paths,
@@ -286,42 +303,50 @@ export const App: React.FC = () => {
         confirmPermanent: mode === 'permanent',
       });
 
-      // 从清理篮移除已成功处理的项目，保留若有失败的项目供用户检视
+      const localEstimatedFreed = res.succeeded.reduce(
+        (acc, p) => acc + (sizeByPath.get(p) || 0),
+        0
+      );
+      const effectiveFreed = res.freedBytes > 0 ? res.freedBytes : localEstimatedFreed;
+
+      // 从清理篮移除已成功处理的项目及其被折叠的子项勾选，保留失败项供检视
+      const succeededDirs = res.succeeded.map((p) => (p === '/' ? '/' : p + '/'));
+      const succeededSet = new Set(res.succeeded);
       setCleanupMap((prev) => {
         const next = new Map(prev);
-        for (const p of res.succeeded) {
-          next.delete(p);
-          // 同步清除其被折叠的子项勾选
-          for (const k of Array.from(next.keys())) {
-            if (k.startsWith(p + '/')) {
-              next.delete(k);
-            }
+        for (const k of Array.from(next.keys())) {
+          if (succeededSet.has(k) || succeededDirs.some((pre) => k.startsWith(pre))) {
+            next.delete(k);
           }
         }
         return next;
       });
 
-      // 若当前正在浏览的子目录本身已被清理移除，安全回退到依然存在的最近祖先目录
       let safeSubPath = currentSubPath;
-      for (const deleted of res.succeeded) {
-        if (safeSubPath === deleted || safeSubPath.startsWith(deleted + '/')) {
-          safeSubPath = activeRoot;
-          break;
-        }
+      if (
+        succeededSet.has(safeSubPath) ||
+        succeededDirs.some((pre) => safeSubPath.startsWith(pre))
+      ) {
+        safeSubPath = activeRoot;
       }
 
-      await loadReadyRootData(activeRoot, safeSubPath);
+      // 若后端恰好在后台重扫中尚未落库，仅刷新磁盘剩余空间而不触发未扫描 404 提示
+      const volsRes = await api.getVolumes().catch(() => null);
+      if (volsRes) setVolumes(volsRes);
+      if (scanProgress?.status !== 'running') {
+        await loadReadyRootData(activeRoot, safeSubPath);
+      }
 
       if (res.failed && res.failed.length > 0) {
         pushToast(
           'error',
-          `已清理 ${res.succeeded.length} 项 (${formatBytes(res.freedBytes)})，${res.failed.length} 项失败：${res.failed[0].error}`
+          `已清理 ${res.succeeded.length} 项 (${formatBytes(effectiveFreed)})，${res.failed.length} 项失败：${res.failed[0].error}`
         );
       } else {
         const verb = mode === 'permanent' ? '已永久删除' : '已安全移入废纸篓';
         pushToast(
           'success',
-          `${verb} ${res.succeeded.length} 个项目，释放统计 ${formatBytes(res.freedBytes)}`
+          `${verb} ${res.succeeded.length} 个项目，释放统计 ${formatBytes(effectiveFreed)}`
         );
       }
     } catch (err) {
@@ -628,6 +653,8 @@ export const App: React.FC = () => {
           checkedPaths={checkedPathsSet}
           readOnly={readOnly}
           onToggleTarget={toggleCleanupTarget}
+          onBatchAddTargets={batchAddCleanupTargets}
+          onBatchRemovePaths={batchRemoveCleanupPaths}
           onRevealFinder={handleReveal}
           onJumpToParentLens={(p) => jumpToPathParentInLens(p, false)}
         />
@@ -640,6 +667,7 @@ export const App: React.FC = () => {
           readOnly={readOnly}
           onToggleTarget={toggleCleanupTarget}
           onBatchAddTargets={batchAddCleanupTargets}
+          onBatchRemovePaths={batchRemoveCleanupPaths}
           onRevealFinder={handleReveal}
           onOpenInLens={(dirPath) => jumpToPathParentInLens(dirPath, true)}
         />
@@ -648,6 +676,9 @@ export const App: React.FC = () => {
       {insights && activeTab === 'spectrum' && (
         <SpectrumView
           insights={insights}
+          checkedPaths={checkedPathsSet}
+          readOnly={readOnly}
+          onToggleTarget={toggleCleanupTarget}
           onJumpToNode={(node) => jumpToPathParentInLens(node.path, node.isDir)}
           onRevealFinder={handleReveal}
         />

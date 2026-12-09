@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eric-Terminal/DiskLens/internal/safety"
@@ -39,15 +40,15 @@ type Server struct {
 
 // New 创建并注册完整路由的 HTTP 服务实例。
 func New(cfg Config) (*Server, error) {
-	tokBytes := make([]byte, 24)
-	if _, err := rand.Read(tokBytes); err != nil {
-		return nil, fmt.Errorf("生成安全会话令牌失败: %w", err)
+	tok, err := loadOrCreateLocalToken()
+	if err != nil {
+		return nil, fmt.Errorf("初始化安全会话令牌失败: %w", err)
 	}
 
 	s := &Server{
 		cfg:          cfg,
 		engine:       scanner.NewEngine(),
-		sessionToken: hex.EncodeToString(tokBytes),
+		sessionToken: tok,
 		mux:          http.NewServeMux(),
 	}
 	s.registerRoutes()
@@ -56,6 +57,36 @@ func New(cfg Config) (*Server, error) {
 		_, _ = s.engine.StartScan(cfg.InitialPath)
 	}
 	return s, nil
+}
+
+// loadOrCreateLocalToken 将本机 CSRF 防护令牌持久化在当前用户私有的 0600 配置文件中，
+// 既阻断外部恶意网页跨站伪造请求，又避免后端服务重启后用户已打开的浏览器标签页因令牌轮换而操作失败。
+func loadOrCreateLocalToken() (string, error) {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dir := filepath.Join(home, ".config", "disklens")
+		tokFile := filepath.Join(dir, "session.token")
+		if raw, rerr := os.ReadFile(tokFile); rerr == nil {
+			existing := strings.TrimSpace(string(raw))
+			if len(existing) >= 32 {
+				return existing, nil
+			}
+		}
+		if merr := os.MkdirAll(dir, 0o700); merr == nil {
+			tokBytes := make([]byte, 24)
+			if _, cerr := rand.Read(tokBytes); cerr == nil {
+				tok := hex.EncodeToString(tokBytes)
+				if werr := os.WriteFile(tokFile, []byte(tok+"\n"), 0o600); werr == nil {
+					return tok, nil
+				}
+			}
+		}
+	}
+
+	tokBytes := make([]byte, 24)
+	if _, err := rand.Read(tokBytes); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(tokBytes), nil
 }
 
 // Handler 返回挂载了同源防护头的根 HTTP 处理器。
@@ -453,30 +484,48 @@ func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
 
 	deduped := safety.DeduplicatePaths(req.Paths)
 	var (
+		resMu     sync.Mutex
 		succeeded []string
 		failed    []cleanupErrorItem
 	)
 
+	// 使用 8 路有界并发执行移入废纸篓或永久删除，支持数千项构建缓存的秒级批量清理
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+
 	for _, rawP := range deduped {
 		cleanP, verr := safety.ValidateCleanupPath(rawP, mountPoints)
 		if verr != nil {
+			resMu.Lock()
 			failed = append(failed, cleanupErrorItem{Path: rawP, Error: verr.Error()})
+			resMu.Unlock()
 			continue
 		}
 
-		var actionErr error
-		if req.Mode == "permanent" {
-			actionErr = safety.RemovePermanently(cleanP)
-		} else {
-			_, actionErr = safety.MoveToTrash(cleanP)
-		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(target string) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
+			var actionErr error
+			if req.Mode == "permanent" {
+				actionErr = safety.RemovePermanently(target)
+			} else {
+				_, actionErr = safety.MoveToTrash(target)
+			}
 
-		if actionErr != nil {
-			failed = append(failed, cleanupErrorItem{Path: cleanP, Error: actionErr.Error()})
-			continue
-		}
-		succeeded = append(succeeded, cleanP)
+			resMu.Lock()
+			if actionErr != nil {
+				failed = append(failed, cleanupErrorItem{Path: target, Error: actionErr.Error()})
+			} else {
+				succeeded = append(succeeded, target)
+			}
+			resMu.Unlock()
+		}(cleanP)
 	}
+	wg.Wait()
 
 	var freedBytes int64
 	if req.RootPath != "" {
@@ -536,7 +585,7 @@ func expandHome(p string) string {
 
 func decodeJSON(r *http.Request, dst any) error {
 	defer r.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(r.Body, 2*1024*1024))
+	dec := json.NewDecoder(io.LimitReader(r.Body, 32*1024*1024))
 	if err := dec.Decode(dst); err != nil {
 		return fmt.Errorf("解析请求 JSON 失败: %w", err)
 	}

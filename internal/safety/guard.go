@@ -83,8 +83,8 @@ func ValidateCleanupPath(rawPath string, volumeMounts []string) (string, error) 
 	return clean, nil
 }
 
-// DeduplicatePaths 对批量清理路径去重并折叠父子包含关系：
-// 若父目录已在待清理集合内，自动忽略其所有后代路径，避免重复操作与体积双算。
+// DeduplicatePaths 对批量清理路径去重并按 O(N log N) 折叠父子包含关系：
+// 将路径分隔符 '/' 映射为 '\x00' 参与排序，确保任何目录的后代路径严格紧邻其后（避免被 /dir-other 隔断），单次线性扫描即可完成折叠。
 func DeduplicatePaths(paths []string) []string {
 	cleaned := make([]string, 0, len(paths))
 	seen := make(map[string]bool, len(paths))
@@ -99,20 +99,23 @@ func DeduplicatePaths(paths []string) []string {
 		}
 	}
 
-	// 按路径字典序升序排列后，任何父目录必然排在其子孙路径之前
-	sort.Strings(cleaned)
+	sort.Slice(cleaned, func(i, j int) bool {
+		ki := strings.ReplaceAll(cleaned[i], "/", "\x00")
+		kj := strings.ReplaceAll(cleaned[j], "/", "\x00")
+		return ki < kj
+	})
 
 	result := make([]string, 0, len(cleaned))
+	var lastKeptPrefix string
 	for _, p := range cleaned {
-		covered := false
-		for _, kept := range result {
-			if kept == "/" || strings.HasPrefix(p, kept+"/") {
-				covered = true
-				break
-			}
+		if lastKeptPrefix != "" && (lastKeptPrefix == "/" || strings.HasPrefix(p, lastKeptPrefix)) {
+			continue
 		}
-		if !covered {
-			result = append(result, p)
+		result = append(result, p)
+		if p == "/" {
+			lastKeptPrefix = "/"
+		} else {
+			lastKeptPrefix = p + "/"
 		}
 	}
 	return result

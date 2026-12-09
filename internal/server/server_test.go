@@ -119,3 +119,64 @@ func TestServerSecurityAndScanFlow(t *testing.T) {
 		t.Fatal("扫描未在预期时间内完成并开放树查询")
 	}
 }
+
+func TestCleanupExecutionAndTokenPersistence(t *testing.T) {
+	tmp := t.TempDir()
+	fileA := filepath.Join(tmp, "cache", "a.bin")
+	fileB := filepath.Join(tmp, "cache", "b.bin")
+	if err := os.MkdirAll(filepath.Dir(fileA), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileA, bytes.Repeat([]byte("A"), 16*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileB, bytes.Repeat([]byte("B"), 16*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv1, err := New(Config{Version: "test", ReadOnly: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv2, err := New(Config{Version: "test", ReadOnly: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv1.sessionToken != srv2.sessionToken {
+		t.Fatalf("预期重启服务后复用持久化本机安全令牌，实际不一致: %s != %s", srv1.sessionToken, srv2.sessionToken)
+	}
+
+	ts := httptest.NewServer(srv2.Handler())
+	defer ts.Close()
+
+	body, _ := json.Marshal(map[string]any{
+		"rootPath":         tmp,
+		"paths":            []string{fileA, fileB},
+		"mode":             "permanent",
+		"confirmPermanent": true,
+	})
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/actions/cleanup", bytes.NewReader(body))
+	req.Header.Set("X-DiskLens-Token", srv1.sessionToken)
+
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("预期清理接口返回 200，实际返回 %d", res.StatusCode)
+	}
+
+	var out struct {
+		Succeeded []string `json:"succeeded"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Succeeded) != 2 {
+		t.Fatalf("预期成功清理 2 个文件，实际: %+v", out.Succeeded)
+	}
+	if _, err := os.Lstat(fileA); !os.IsNotExist(err) {
+		t.Errorf("预期 fileA 已被删除，实际仍存在")
+	}
+}

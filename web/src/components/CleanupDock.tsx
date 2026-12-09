@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CleanupTarget } from '../types/api';
-import { computeEffectiveCleanupTargets, formatBytes } from '../utils/format';
+import { computeEffectiveCleanupTargets, formatBytes, formatNumber } from '../utils/format';
 
 interface CleanupDockProps {
   targetsMap: Map<string, CleanupTarget>;
@@ -28,11 +28,17 @@ export const CleanupDock: React.FC<CleanupDockProps> = ({
   onExecuteCleanup,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [drawerLimit, setDrawerLimit] = useState(120);
   const [confirmPermanentOpen, setConfirmPermanentOpen] = useState(false);
 
   const { effective, totalBytes } = useMemo(
     () => computeEffectiveCleanupTargets(targetsMap),
     [targetsMap]
+  );
+
+  const drawerSlice = useMemo(
+    () => effective.slice(0, drawerLimit),
+    [effective, drawerLimit]
   );
 
   if (targetsMap.size === 0) return null;
@@ -52,7 +58,9 @@ export const CleanupDock: React.FC<CleanupDockProps> = ({
         {expanded && (
           <div className="cleanup-drawer-list">
             <div className="drawer-header">
-              <span>待清理项目明细（已自动折叠父子重复项，共 {effective.length} 项）</span>
+              <span>
+                待清理项目明细（已自动折叠父子重复项，共 {formatNumber(effective.length)} 项）
+              </span>
               <button
                 type="button"
                 className="drawer-close-btn"
@@ -62,7 +70,7 @@ export const CleanupDock: React.FC<CleanupDockProps> = ({
               </button>
             </div>
             <div className="drawer-scroll-items">
-              {Array.from(targetsMap.values()).map((item) => (
+              {drawerSlice.map((item) => (
                 <div key={item.path} className="drawer-target-row">
                   {item.isDir ? <Folder size={14} /> : <File size={14} />}
                   <span className="drawer-target-path" title={item.path}>
@@ -79,6 +87,16 @@ export const CleanupDock: React.FC<CleanupDockProps> = ({
                   </button>
                 </div>
               ))}
+              {effective.length > drawerLimit && (
+                <button
+                  type="button"
+                  className="custom-folder-btn"
+                  onClick={() => setDrawerLimit((l) => l + 200)}
+                >
+                  继续显示更多（已展示 {formatNumber(drawerSlice.length)} /{' '}
+                  {formatNumber(effective.length)} 项）
+                </button>
+              )}
             </div>
           </div>
         )}

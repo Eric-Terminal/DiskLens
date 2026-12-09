@@ -124,21 +124,37 @@ export const VOLUME_KIND_LABELS: Record<VolumeKind, string> = {
   virtual: '系统映像',
 };
 
-// 计算清理篮中折除父子包含关系后的真实可释放字节总和，与后端 DeduplicatePaths 逻辑严格一致
+// 计算清理篮中折除父子包含关系后的真实可释放字节总和（O(N log N) 路径分段键排序 + 单遍线性折叠，支持数万项一键全选零延迟）
 export function computeEffectiveCleanupTargets(map: Map<string, CleanupTarget>): {
   effective: CleanupTarget[];
   totalBytes: number;
 } {
-  const all = Array.from(map.values()).sort((a, b) => a.path.localeCompare(b.path));
+  if (map.size === 0) {
+    return { effective: [], totalBytes: 0 };
+  }
+  const keyed = Array.from(map.values()).map((item) => ({
+    item,
+    sortKey: item.path.replaceAll('/', '\0'),
+  }));
+  keyed.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+
   const effective: CleanupTarget[] = [];
-  for (const item of all) {
-    const covered = effective.some(
-      (kept) => kept.isDir && (kept.path === '/' || item.path.startsWith(kept.path + '/'))
-    );
-    if (!covered) {
-      effective.push(item);
+  let lastKeptDirPrefix = '';
+  let totalBytes = 0;
+
+  for (const { item } of keyed) {
+    if (
+      lastKeptDirPrefix !== '' &&
+      (lastKeptDirPrefix === '/' || item.path.startsWith(lastKeptDirPrefix))
+    ) {
+      continue;
+    }
+    effective.push(item);
+    totalBytes += item.allocatedSize;
+    if (item.isDir) {
+      lastKeptDirPrefix = item.path === '/' ? '/' : item.path + '/';
     }
   }
-  const totalBytes = effective.reduce((acc, cur) => acc + cur.allocatedSize, 0);
+
   return { effective, totalBytes };
 }

@@ -55,6 +55,7 @@ func TestValidateCleanupPathBlocksProtectedTargets(t *testing.T) {
 func TestDeduplicatePathsFoldsAncestors(t *testing.T) {
 	input := []string{
 		"/Volumes/ext/proj/node_modules/pkg-a/index.js",
+		"/Volumes/ext/proj/node_modules-cache/item.js",
 		"/Volumes/ext/proj/node_modules",
 		"/Volumes/ext/proj/node_modules/",
 		"/Volumes/ext/proj/node_modules_backup/file.txt",
@@ -64,6 +65,7 @@ func TestDeduplicatePathsFoldsAncestors(t *testing.T) {
 	got := DeduplicatePaths(input)
 	want := []string{
 		"/Volumes/ext/proj/node_modules",
+		"/Volumes/ext/proj/node_modules-cache/item.js",
 		"/Volumes/ext/proj/node_modules_backup/file.txt",
 		"/Volumes/ext/video.mp4",
 	}

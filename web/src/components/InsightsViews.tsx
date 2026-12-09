@@ -32,6 +32,8 @@ interface LargeFilesViewProps {
   checkedPaths: Set<string>;
   readOnly: boolean;
   onToggleTarget: (target: CleanupTarget) => void;
+  onBatchAddTargets: (targets: CleanupTarget[]) => void;
+  onBatchRemovePaths: (paths: string[]) => void;
   onRevealFinder: (path: string) => void;
   onJumpToParentLens: (filePath: string) => void;
 }
@@ -41,6 +43,8 @@ export const LargeFilesView: React.FC<LargeFilesViewProps> = ({
   checkedPaths,
   readOnly,
   onToggleTarget,
+  onBatchAddTargets,
+  onBatchRemovePaths,
   onRevealFinder,
   onJumpToParentLens,
 }) => {
@@ -72,6 +76,11 @@ export const LargeFilesView: React.FC<LargeFilesViewProps> = ({
     allocatedSize: f.allocatedSize,
   });
 
+  const allFilteredChecked = useMemo(
+    () => filtered.length > 0 && filtered.every((f) => checkedPaths.has(f.path)),
+    [filtered, checkedPaths]
+  );
+
   return (
     <div className="insight-page">
       <div className="insight-toolbar-card">
@@ -83,6 +92,27 @@ export const LargeFilesView: React.FC<LargeFilesViewProps> = ({
               <strong>{formatBytes(filteredTotal)}</strong>
             </p>
           </div>
+
+          {!readOnly && filtered.length > 0 && (
+            <button
+              type="button"
+              className="batch-select-btn"
+              onClick={() => {
+                if (allFilteredChecked) {
+                  onBatchRemovePaths(filtered.map((f) => f.path));
+                } else {
+                  onBatchAddTargets(filtered.map(toTarget));
+                }
+              }}
+            >
+              <CheckSquare size={15} />
+              <span>
+                {allFilteredChecked
+                  ? `取消全选当前 ${filtered.length} 项`
+                  : `一键全部加入清理清单 (${filtered.length} 项 · ${formatBytes(filteredTotal)})`}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="filter-pills-bar">
@@ -240,6 +270,7 @@ interface CleanupHunterViewProps {
   readOnly: boolean;
   onToggleTarget: (target: CleanupTarget) => void;
   onBatchAddTargets: (targets: CleanupTarget[]) => void;
+  onBatchRemovePaths: (paths: string[]) => void;
   onRevealFinder: (path: string) => void;
   onOpenInLens: (dirPath: string) => void;
 }
@@ -250,6 +281,7 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
   readOnly,
   onToggleTarget,
   onBatchAddTargets,
+  onBatchRemovePaths,
   onRevealFinder,
   onOpenInLens,
 }) => {
@@ -291,6 +323,11 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
     cleanupKind: c.kind,
   });
 
+  const allFilteredChecked = useMemo(
+    () => filtered.length > 0 && filtered.every((c) => checkedPaths.has(c.path)),
+    [filtered, checkedPaths]
+  );
+
   return (
     <div className="insight-page">
       <div className="insight-toolbar-card">
@@ -306,17 +343,23 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
             </p>
           </div>
 
-          {!readOnly && visibleSlice.length > 0 && (
+          {!readOnly && filtered.length > 0 && (
             <button
               type="button"
               className="batch-select-btn"
-              onClick={() => onBatchAddTargets(visibleSlice.map(toTarget))}
+              onClick={() => {
+                if (allFilteredChecked) {
+                  onBatchRemovePaths(filtered.map((c) => c.path));
+                } else {
+                  onBatchAddTargets(filtered.map(toTarget));
+                }
+              }}
             >
               <CheckSquare size={15} />
               <span>
-                {filtered.length > visibleSlice.length
-                  ? `将排名前 ${visibleSlice.length} 项加入清理清单`
-                  : '将当前筛选结果全部加入清理清单'}
+                {allFilteredChecked
+                  ? `取消全选当前 ${formatNumber(filtered.length)} 项`
+                  : `一键全部加入清理清单 (${formatNumber(filtered.length)} 项 · ${formatBytes(totalBytes)})`}
               </span>
             </button>
           )}
@@ -445,12 +488,18 @@ export const CleanupHunterView: React.FC<CleanupHunterViewProps> = ({
 
 interface SpectrumViewProps {
   insights: InsightsResponse;
+  checkedPaths: Set<string>;
+  readOnly: boolean;
+  onToggleTarget: (target: CleanupTarget) => void;
   onJumpToNode: (node: NodeView) => void;
   onRevealFinder: (path: string) => void;
 }
 
 export const SpectrumView: React.FC<SpectrumViewProps> = ({
   insights,
+  checkedPaths,
+  readOnly,
+  onToggleTarget,
   onJumpToNode,
   onRevealFinder,
 }) => {
@@ -549,41 +598,64 @@ export const SpectrumView: React.FC<SpectrumViewProps> = ({
           <div className="empty-insight-state">该类别下暂无文件</div>
         ) : (
           <div className="insight-rows-list">
-            {topItems.map((item) => (
-              <div key={item.path} className="insight-item-row">
-                <span
-                  className="insight-item-icon"
-                  style={{ color: CATEGORY_META[item.category].solid }}
+            {topItems.map((item) => {
+              const isChecked = checkedPaths.has(item.path);
+              return (
+                <div
+                  key={item.path}
+                  className={`insight-item-row ${isChecked ? 'checked' : ''}`}
                 >
-                  <File size={16} />
-                </span>
-                <div className="insight-item-main">
-                  <div className="insight-item-name">{item.name}</div>
-                  <div className="insight-item-path">{item.path}</div>
-                </div>
-                <div className="insight-item-stats">
-                  <span className="insight-item-size">{formatBytes(item.allocatedSize)}</span>
-                  <span className="insight-item-time">{formatRelativeTime(item.modTime)}</span>
-                </div>
-                <div className="insight-item-actions">
-                  <button
-                    type="button"
-                    className="mini-action-btn"
-                    onClick={() => onJumpToNode(item)}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      className={`row-check-box ${isChecked ? 'checked' : ''}`}
+                      onClick={() =>
+                        onToggleTarget({
+                          path: item.path,
+                          name: item.name,
+                          isDir: item.isDir,
+                          allocatedSize: item.allocatedSize,
+                          cleanupKind: item.cleanupKind,
+                        })
+                      }
+                    >
+                      {isChecked && <Check size={11} strokeWidth={3} />}
+                    </button>
+                  )}
+                  <span
+                    className="insight-item-icon"
+                    style={{ color: CATEGORY_META[item.category].solid }}
                   >
-                    <Compass size={14} />
-                    <span>定位透镜</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-action-btn"
-                    onClick={() => onRevealFinder(item.path)}
-                  >
-                    <ExternalLink size={14} />
-                  </button>
+                    <File size={16} />
+                  </span>
+                  <div className="insight-item-main">
+                    <div className="insight-item-name">{item.name}</div>
+                    <div className="insight-item-path">{item.path}</div>
+                  </div>
+                  <div className="insight-item-stats">
+                    <span className="insight-item-size">{formatBytes(item.allocatedSize)}</span>
+                    <span className="insight-item-time">{formatRelativeTime(item.modTime)}</span>
+                  </div>
+                  <div className="insight-item-actions">
+                    <button
+                      type="button"
+                      className="mini-action-btn"
+                      onClick={() => onJumpToNode(item)}
+                    >
+                      <Compass size={14} />
+                      <span>定位透镜</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-action-btn"
+                      onClick={() => onRevealFinder(item.path)}
+                    >
+                      <ExternalLink size={14} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

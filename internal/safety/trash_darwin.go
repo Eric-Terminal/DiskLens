@@ -18,9 +18,11 @@ static int movePathToTrash(const char *cpath, char **trashedOut, char **errOut) 
         NSURL *url = [NSURL fileURLWithPath:path];
         NSURL *resultingURL = nil;
         NSError *error = nil;
-        BOOL ok = [[NSFileManager defaultManager] trashItemAtURL:url
-                                                resultingItemURL:&resultingURL
-                                                           error:&error];
+        // 使用独立分配的 NSFileManager 实例而非共享 defaultManager，确保多线程并发批量移入废纸篓时的线程安全
+        NSFileManager *fm = [[NSFileManager alloc] init];
+        BOOL ok = [fm trashItemAtURL:url
+                    resultingItemURL:&resultingURL
+                               error:&error];
         if (!ok) {
             NSString *desc = error ? [error localizedDescription] : @"移入废纸篓失败";
             *errOut = strdup([desc UTF8String]);
